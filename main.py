@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from config import settings
 from api.chat import router as chat_router
 from api.execute import router as execute_router
+from api.skills import router as skills_router
 
 app = FastAPI(title="Document Extractor Agent")
 
@@ -16,6 +17,7 @@ app.add_middleware(
 
 app.include_router(chat_router)
 app.include_router(execute_router)
+app.include_router(skills_router)
 
 
 @app.get("/health")
