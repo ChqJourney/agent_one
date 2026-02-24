@@ -2,7 +2,14 @@ from typing import TypedDict
 from graph.state import AgentState
 from graph.llm import get_llm
 from tools.builtin_tools import calculator, get_current_time, get_current_date
-from tools.code_executors import execute_python, execute_node, execute_shell
+from tools.code_executors import (
+    execute_python,
+    execute_node,
+    execute_shell,
+    actually_execute_python,
+    actually_execute_shell
+)
+from langchain_core.messages import ToolMessage
 
 
 def get_llm_with_tools():
@@ -42,8 +49,6 @@ def tool_node(state: AgentState) -> dict:
     
     For code execution tools, returns pending_confirmation instead of executing.
     """
-    from langchain_core.messages import ToolMessage
-    
     messages = state["messages"]
     last_message = messages[-1]
     
@@ -82,4 +87,46 @@ def tool_node(state: AgentState) -> dict:
     
     return {
         "messages": results
+    }
+
+
+def code_executor_node(state: AgentState) -> dict:
+    """
+    Code Executor Node: Executes code after HITL confirmation.
+    
+    This node is called when user confirms code execution.
+    """
+    confirmation_result = state.get("confirmation_result")
+    
+    if not confirmation_result or not confirmation_result.get("approved"):
+        return {
+            "messages": [
+                ToolMessage(
+                    content="Code execution rejected by user",
+                    tool_call_id=confirmation_result.get("tool_call_id", "unknown") if confirmation_result else "unknown"
+                )
+            ]
+        }
+    
+    pending = state["pending_confirmation"]
+    exec_type = pending["type"]
+    
+    if exec_type == "execute_python":
+        result = actually_execute_python(pending["args"]["code"])
+    elif exec_type == "execute_shell":
+        result = actually_execute_shell(pending["args"]["command"])
+    elif exec_type == "execute_node":
+        result = "Node.js execution not yet implemented"
+    else:
+        result = f"Unknown execution type: {exec_type}"
+    
+    return {
+        "messages": [
+            ToolMessage(
+                content=result,
+                tool_call_id=pending["tool_call_id"]
+            )
+        ],
+        "pending_confirmation": None,
+        "confirmation_result": None
     }
