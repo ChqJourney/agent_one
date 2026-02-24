@@ -1,0 +1,29 @@
+fields:
+  - name: company_name
+    description: 公司名称
+    type: string
+    required: false
+
+  - name: amount
+    description: 金额
+    type: string
+    required: false
+
+  - name: date
+    description: 日期
+    type: string
+    required: false
+
+  - name: document_type
+    description: 文档类型
+    type: string
+    required: false
+
+  - name: contact_person
+    description: 联系人
+    type: string
+    required: false
+
+output_formats:
+  - excel
+  - json
