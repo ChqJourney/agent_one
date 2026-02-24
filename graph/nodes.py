@@ -9,6 +9,7 @@ from tools.code_executors import (
     actually_execute_python,
     actually_execute_shell
 )
+from tools.system_tools import load_skill, read_resource, run_script
 from langchain_core.messages import ToolMessage
 
 
@@ -21,7 +22,10 @@ def get_llm_with_tools():
         get_current_date,
         execute_python,
         execute_node,
-        execute_shell
+        execute_shell,
+        load_skill,
+        read_resource,
+        run_script
     ]
     return llm.bind_tools(tools)
 
@@ -71,6 +75,19 @@ def tool_node(state: AgentState) -> dict:
                 }
             }
         
+        # run_script also needs HITL
+        if tool_name == "run_script":
+            result = run_script.invoke(tool_args)
+            if isinstance(result, dict) and result.get("status") == "pending":
+                return {
+                    "pending_confirmation": {
+                        "type": "run_script",
+                        "args": tool_args,
+                        "tool_call_id": tool_id,
+                        "result": result
+                    }
+                }
+        
         # Execute builtin tools
         if tool_name == "calculator":
             result = calculator.invoke(tool_args)
@@ -78,6 +95,12 @@ def tool_node(state: AgentState) -> dict:
             result = get_current_time.invoke(tool_args)
         elif tool_name == "get_current_date":
             result = get_current_date.invoke(tool_args)
+        elif tool_name == "load_skill":
+            result = load_skill.invoke(tool_args)
+        elif tool_name == "read_resource":
+            result = read_resource.invoke(tool_args)
+        elif tool_name == "run_script":
+            result = result
         else:
             result = f"Unknown tool: {tool_name}"
         
