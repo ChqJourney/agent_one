@@ -2,12 +2,20 @@ from typing import TypedDict
 from graph.state import AgentState
 from graph.llm import get_llm
 from tools.builtin_tools import calculator, get_current_time, get_current_date
+from tools.code_executors import execute_python, execute_node, execute_shell
 
 
 def get_llm_with_tools():
     """Get LLM instance with tools bound."""
     llm = get_llm()
-    tools = [calculator, get_current_time, get_current_date]
+    tools = [
+        calculator,
+        get_current_time,
+        get_current_date,
+        execute_python,
+        execute_node,
+        execute_shell
+    ]
     return llm.bind_tools(tools)
 
 
