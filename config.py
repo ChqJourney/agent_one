@@ -4,11 +4,12 @@ from pathlib import Path
 
 class Settings(BaseSettings):
     # LLM Provider
-    llm_provider: str = "deepseek"
-    llm_model: str = "deepseek-chat"
+    llm_provider: str = "kimi"
+    llm_model: str = "kimi-k2.5"
     deepseek_api_key: str = ""
     qwen_api_key: str = ""
     volcano_api_key: str = ""
+    kimi_api_key: str = "sk-0SHpvwnDzW83kxpqBbz6JquS6IepfZDdgvU7XaOUUl1MV8jQ"
     
     # Server
     host: str = "127.0.0.1"

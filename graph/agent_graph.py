@@ -1,10 +1,11 @@
 from langgraph.graph import StateGraph, END
+from langgraph.checkpoint.memory import MemorySaver
 from graph.state import AgentState
 from graph.nodes import llm_node, tool_node, code_executor_node
 
 
 def create_agent_graph():
-    """Create the LangGraph state machine."""
+    """Create the LangGraph state machine with checkpoint support for HITL."""
     
     builder = StateGraph(AgentState)
     
@@ -31,25 +32,15 @@ def create_agent_graph():
         {"tool": "tool", END: END}
     )
     
-    def after_tool(state: AgentState):
-        """After tool execution, check if waiting for confirmation."""
-        if state.get("pending_confirmation"):
-            return "wait_confirmation"
-        return "llm"
-    
-    builder.add_conditional_edges(
-        "tool",
-        after_tool,
-        {
-            "wait_confirmation": "code_executor",
-            "llm": "llm"
-        }
-    )
+    # After tool execution, go back to LLM (interrupt handles the pause)
+    builder.add_edge("tool", "llm")
     
     # After code executor, go back to LLM
     builder.add_edge("code_executor", "llm")
     
-    return builder.compile()
+    # Compile with checkpointer for interrupt support
+    checkpointer = MemorySaver()
+    return builder.compile(checkpointer=checkpointer)
 
 
 # Create graph instance

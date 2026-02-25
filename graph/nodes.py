@@ -11,6 +11,7 @@ from tools.code_executors import (
 )
 from tools.system_tools import load_skill, read_resource, run_script
 from langchain_core.messages import ToolMessage
+from langgraph.types import interrupt
 
 
 def get_llm_with_tools():
@@ -30,9 +31,9 @@ def get_llm_with_tools():
     return llm.bind_tools(tools)
 
 
-def llm_node(state: AgentState) -> dict:
+async def llm_node(state: AgentState) -> dict:
     """
-    LLM Node: Calls model with bound tools.
+    LLM Node: Calls model with bound tools (async support).
     
     Returns:
         dict with updated messages (including AI response and tool calls)
@@ -40,7 +41,7 @@ def llm_node(state: AgentState) -> dict:
     llm = get_llm_with_tools()
     messages = state["messages"]
     
-    response = llm.invoke(messages)
+    response = await llm.ainvoke(messages)
     
     return {
         "messages": [response]
@@ -51,7 +52,7 @@ def tool_node(state: AgentState) -> dict:
     """
     Tool Node: Executes tool calls from LLM response.
     
-    For code execution tools, returns pending_confirmation instead of executing.
+    For code execution tools, uses interrupt() to pause for human confirmation.
     """
     messages = state["messages"]
     last_message = messages[-1]
@@ -59,7 +60,6 @@ def tool_node(state: AgentState) -> dict:
     if not hasattr(last_message, "tool_calls") or not last_message.tool_calls:
         return {}
     
-    results = []
     for tool_call in last_message.tool_calls:
         tool_name = tool_call["name"]
         tool_args = tool_call["args"]
@@ -67,25 +67,47 @@ def tool_node(state: AgentState) -> dict:
         
         # Check if this is a code execution tool (needs HITL)
         if tool_name in ["execute_python", "execute_node", "execute_shell"]:
-            return {
-                "pending_confirmation": {
-                    "type": tool_name,
-                    "args": tool_args,
-                    "tool_call_id": tool_id
+            # Use interrupt to pause for human confirmation
+            confirmed = interrupt({
+                "type": tool_name,
+                "args": tool_args,
+                "tool_call_id": tool_id
+            })
+            
+            # If confirmed (resume value), execute the code
+            if confirmed == "approved":
+                if tool_name == "execute_python":
+                    result = actually_execute_python(tool_args["code"])
+                elif tool_name == "execute_shell":
+                    result = actually_execute_shell(tool_args["command"])
+                else:
+                    result = "Execution not implemented"
+                
+                return {
+                    "messages": [ToolMessage(content=str(result), tool_call_id=tool_id)]
                 }
-            }
+            else:
+                # Rejected
+                return {
+                    "messages": [ToolMessage(content="Code execution rejected by user", tool_call_id=tool_id)]
+                }
         
         # run_script also needs HITL
         if tool_name == "run_script":
-            result = run_script.invoke(tool_args)
-            if isinstance(result, dict) and result.get("status") == "pending":
+            confirmed = interrupt({
+                "type": "run_script",
+                "args": tool_args,
+                "tool_call_id": tool_id
+            })
+            
+            if confirmed == "approved":
+                result = run_script.invoke(tool_args)
                 return {
-                    "pending_confirmation": {
-                        "type": "run_script",
-                        "args": tool_args,
-                        "tool_call_id": tool_id,
-                        "result": result
-                    }
+                    "messages": [ToolMessage(content=str(result), tool_call_id=tool_id)]
+                }
+            else:
+                return {
+                    "messages": [ToolMessage(content="Script execution rejected by user", tool_call_id=tool_id)]
                 }
         
         # Execute builtin tools
@@ -99,18 +121,14 @@ def tool_node(state: AgentState) -> dict:
             result = load_skill.invoke(tool_args)
         elif tool_name == "read_resource":
             result = read_resource.invoke(tool_args)
-        elif tool_name == "run_script":
-            result = result
         else:
             result = f"Unknown tool: {tool_name}"
         
-        results.append(
-            ToolMessage(content=str(result), tool_call_id=tool_id)
-        )
+        return {
+            "messages": [ToolMessage(content=str(result), tool_call_id=tool_id)]
+        }
     
-    return {
-        "messages": results
-    }
+    return {}
 
 
 def code_executor_node(state: AgentState) -> dict:

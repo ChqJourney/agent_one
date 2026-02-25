@@ -1,48 +1,83 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-import uuid
+from typing import Dict
 
 router = APIRouter(prefix="/api/execute", tags=["execute"])
 
-pending_confirmations: dict[str, dict] = {}
+# In-memory storage for pending confirmations
+pending_confirmations: Dict[str, dict] = {}
 
 
 class ConfirmRequest(BaseModel):
-    confirmation_id: str
+    tool_call_id: str
     approved: bool
     session_id: str | None = None
 
 
-@router.post("/confirm")
+class ConfirmResponse(BaseModel):
+    status: str
+    message: str
+
+
+@router.post("/confirm", response_model=ConfirmResponse)
 async def confirm_execution(request: ConfirmRequest):
-    """Confirm or reject pending code execution."""
+    """
+    Confirm or reject a pending code execution.
     
-    if request.confirmation_id not in pending_confirmations:
+    This endpoint is called when user confirms/rejects code execution
+    that was paused waiting for HITL confirmation.
+    """
+    tool_call_id = request.tool_call_id
+    
+    if tool_call_id not in pending_confirmations:
         raise HTTPException(
             status_code=404,
-            detail="Confirmation ID not found"
+            detail=f"No pending confirmation found for tool_call_id: {tool_call_id}"
         )
     
-    pending = pending_confirmations[request.confirmation_id]
-    pending["approved"] = request.approved
+    confirmation_data = pending_confirmations[tool_call_id]
     
-    del pending_confirmations[request.confirmation_id]
-    
+    if request.approved:
+        # Mark as approved
+        confirmation_result = {
+            "approved": True,
+            "tool_call_id": tool_call_id,
+            "type": confirmation_data["type"],
+            "args": confirmation_data["args"]
+        }
+        
+        # Clean up pending confirmation
+        del pending_confirmations[tool_call_id]
+        
+        return ConfirmResponse(
+            status="approved",
+            message=f"Code execution approved for {confirmation_data['type']}"
+        )
+    else:
+        # Mark as rejected
+        confirmation_result = {
+            "approved": False,
+            "tool_call_id": tool_call_id
+        }
+        
+        # Clean up pending confirmation
+        del pending_confirmations[tool_call_id]
+        
+        return ConfirmResponse(
+            status="rejected",
+            message=f"Code execution rejected for {confirmation_data['type']}"
+        )
+
+
+@router.get("/pending")
+async def list_pending_confirmations():
+    """List all pending confirmations (for debugging)."""
     return {
-        "status": "confirmed" if request.approved else "rejected",
-        "confirmation_id": request.confirmation_id
-    }
-
-
-@router.get("/pending/{session_id}")
-async def get_pending_confirmation(session_id: str):
-    """Get pending confirmation for a session."""
-    
-    for conf_id, conf in pending_confirmations.items():
-        if conf.get("session_id") == session_id:
-            return {
-                "confirmation_id": conf_id,
-                **conf
+        "pending_confirmations": {
+            k: {
+                "type": v["type"],
+                "args": v["args"]
             }
-    
-    return {"status": "none"}
+            for k, v in pending_confirmations.items()
+        }
+    }
