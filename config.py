@@ -5,6 +5,7 @@ from pathlib import Path
 class Settings(BaseSettings):
     # LLM Provider
     llm_provider: str = "deepseek"
+    llm_model: str = "deepseek-chat"
     deepseek_api_key: str = ""
     qwen_api_key: str = ""
     volcano_api_key: str = ""

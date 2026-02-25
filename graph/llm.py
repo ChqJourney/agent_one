@@ -9,7 +9,7 @@ def get_llm():
         return ChatOpenAI(
             openai_api_key=settings.deepseek_api_key,
             openai_api_base="https://api.deepseek.com/v1",
-            model="deepseek-chat",
+            model=settings.llm_model,
             temperature=0,
             streaming=True
         )
@@ -17,7 +17,7 @@ def get_llm():
         return ChatOpenAI(
             openai_api_key=settings.qwen_api_key,
             openai_api_base="https://dashscope.aliyuncs.com/compatible-mode/v1",
-            model="qwen-turbo",
+            model=settings.llm_model,
             temperature=0,
             streaming=True
         )
