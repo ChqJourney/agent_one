@@ -11,7 +11,7 @@ __pycache__/
 env/
 venv/
 .venv/
-
+config.json
 # Environment
 .env
 .env.local

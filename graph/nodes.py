@@ -12,7 +12,9 @@ from tools.code_executors import (
 from tools.system_tools import load_skill, read_resource, run_script
 from langchain_core.messages import ToolMessage
 from langgraph.types import interrupt
+from utils.logger import get_logger
 
+logger = get_logger("graph.nodes", debug_mode=True, add_file_handler=True)
 
 def get_llm_with_tools():
     """Get LLM instance with tools bound."""
@@ -41,7 +43,9 @@ async def llm_node(state: AgentState) -> dict:
     llm = get_llm_with_tools()
     messages = state["messages"]
     
+    logger.debug(f"model:")
     response = await llm.ainvoke(messages)
+    # logger.log_ai_response(response.content, model=llm.model)
     
     return {
         "messages": [response]

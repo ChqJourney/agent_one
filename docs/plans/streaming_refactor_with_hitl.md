@@ -532,6 +532,259 @@ if __name__ == "__main__":
 
 ---
 
+### Task 3.3: 文档更新/API 文档和事件类型说明
+
+**文件:** `docs/api_reference.md` (新建)
+
+#### API 端点完整说明
+
+##### 1. `/api/chat/stream` - 单消息流式对话
+
+**请求:**
+```http
+POST /api/chat/stream
+Content-Type: application/json
+
+{
+    "message": "string (required)",
+    "session_id": "string (optional)",
+    "confirmation_result": {
+        "tool_call_id": "string",
+        "approved": "boolean"
+    } (optional)
+}
+```
+
+**响应:** `text/event-stream` (SSE)
+
+**SSE 事件格式:**
+```
+event: <event_type>
+data: <json_payload>
+```
+
+##### 2. `/api/chat/stream/multi` - 多消息流式对话
+
+**请求:**
+```http
+POST /api/chat/stream/multi
+Content-Type: application/json
+
+{
+    "messages": [
+        {
+            "role": "user|assistant|tool",
+            "content": "string",
+            "tool_call_id": "string (only for tool role)"
+        }
+    ],
+    "session_id": "string (optional)",
+    "confirmation_result": {
+        "tool_call_id": "string",
+        "approved": "boolean"
+    } (optional)
+}
+```
+
+**响应:** `text/event-stream` (SSE)
+
+##### 3. `/api/execute/confirm` - HITL 确认端点
+
+**请求:**
+```http
+POST /api/execute/confirm
+Content-Type: application/json
+
+{
+    "tool_call_id": "string (required)",
+    "approved": "boolean (required)",
+    "session_id": "string (optional)"
+}
+```
+
+**响应:**
+```json
+{
+    "status": "approved|rejected",
+    "message": "string"
+}
+```
+
+##### 4. `/api/execute/pending` - 查询待确认列表 (调试用)
+
+**请求:**
+```http
+GET /api/execute/pending
+```
+
+**响应:**
+```json
+{
+    "pending_confirmations": {
+        "<tool_call_id>": {
+            "type": "execute_python|execute_node|execute_shell",
+            "args": {}
+        }
+    }
+}
+```
+
+---
+
+#### SSE 事件类型完整说明
+
+| 事件类型 | 触发时机 | 数据格式 | 客户端行为 |
+|---------|---------|---------|-----------|
+| `thinking` | 流开始,LLM 思考中 | `{"content": "Processing..."}` | 显示加载状态 |
+| `token` | LLM 输出 Token | `{"content": "text"}` | 追加显示到响应区 |
+| `tool_start` | 工具开始执行 | `{"tool": "tool_name"}` | 显示工具执行提示 |
+| `tool_end` | 工具执行完成 | `{"tool": "tool_name", "output": "result"}` | 显示工具输出 |
+| `confirmation_needed` | 需要用户确认 (HITL) | `{"type": "tool_name", "args": {}, "tool_call_id": "id"}` | 暂停流，显示确认对话框 |
+| `final` | 流结束 | `{"content": "final_message"}` | 完成响应 |
+| `error` | 发生错误 | `{"error": "error_message"}` | 显示错误信息 |
+| `retry` | 重试中 | `{"attempt": 1, "wait_seconds": 2}` | 显示重试状态 |
+
+---
+
+#### 事件示例
+
+**1. thinking 事件**
+```json
+{
+    "content": "Processing your request..."
+}
+```
+
+**2. token 事件**
+```json
+{
+    "content": "Hello"
+}
+```
+
+**3. tool_start 事件**
+```json
+{
+    "tool": "execute_python"
+}
+```
+
+**4. tool_end 事件**
+```json
+{
+    "tool": "execute_python",
+    "output": "Hello from HITL"
+}
+```
+
+**5. confirmation_needed 事件**
+```json
+{
+    "type": "execute_python",
+    "args": {
+        "code": "print('Hello from HITL')"
+    },
+    "tool_call_id": "call_abc123"
+}
+```
+
+**6. final 事件**
+```json
+{
+    "content": "The code has been executed successfully."
+}
+```
+
+**7. error 事件**
+```json
+{
+    "error": "Network timeout after 3 retries"
+}
+```
+
+---
+
+#### HITL 完整流程图
+
+```
+┌──────────┐                              ┌──────────┐
+│  Client  │                              │  Server  │
+└────┬─────┘                              └────┬─────┘
+     │                                         │
+     │  POST /api/chat/stream                  │
+     │  {message: "Execute Python: ..."}       │
+     ├────────────────────────────────────────>│
+     │                                         │
+     │  SSE: event: thinking                   │
+     │<────────────────────────────────────────┤
+     │                                         │
+     │  SSE: event: token (multiple times)     │
+     │<────────────────────────────────────────┤
+     │                                         │
+     │  SSE: event: tool_start                 │
+     │<────────────────────────────────────────┤
+     │                                         │
+     │  SSE: event: confirmation_needed ⚠️     │
+     │<────────────────────────────────────────┤
+     │  (Stream ends)                          │
+     │                                         │
+     │  [User sees confirmation dialog]        │
+     │                                         │
+     │  POST /api/execute/confirm              │
+     │  {tool_call_id: "...", approved: true}  │
+     ├────────────────────────────────────────>│
+     │                                         │
+     │  Response: {status: "approved"}         │
+     │<────────────────────────────────────────┤
+     │                                         │
+     │  POST /api/chat/stream (reconnect)      │
+     │  {message: "...", confirmation_result:..}
+     ├────────────────────────────────────────>│
+     │                                         │
+     │  SSE: event: token (resume)             │
+     │<────────────────────────────────────────┤
+     │                                         │
+     │  SSE: event: final                      │
+     │<────────────────────────────────────────┤
+     │                                         │
+```
+
+---
+
+#### 错误码说明
+
+| HTTP 状态码 | 含义 | 处理方式 |
+|-----------|------|---------|
+| 200 | 成功 | 正常处理 SSE 流 |
+| 400 | 请求参数错误 | 检查消息格式 |
+| 404 | 确认请求不存在 | tool_call_id 无效或已过期 |
+| 500 | 服务器内部错误 | 联系服务端排查 |
+
+---
+
+#### LLM 提供商配置
+
+**支持以下 LLM 提供商:**
+
+| 提供商 | 配置项 | 说明 |
+|-------|-------|------|
+| `deepseek` | `DEEPSEEK_API_KEY` | DeepSeek V3/V2 |
+| `qwen` | `QWEN_API_KEY` | 通义千问 (DashScope) |
+| `kimi` | `KIMI_API_KEY` | 月之暗面 (Moonshot) |
+
+**环境变量示例 (.env):**
+```env
+LLM_PROVIDER=kimi
+KIMI_API_KEY=your_kimi_api_key
+LLM_MODEL=moonshot-v1-128k
+```
+
+**注意:** Kimi 模型使用 `MoonshotChat` 接口而非标准 `ChatOpenAI` 接口。
+
+**预计工作量:** 30 分钟 | **风险:** 🟢 低
+
+---
+
 ## 实施计划总览
 
 | Phase | Task | 描述 | 工作量 | 风险 |

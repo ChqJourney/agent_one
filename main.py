@@ -4,6 +4,9 @@ from config import settings
 from api.chat import router as chat_router
 from api.execute import router as execute_router
 from api.skills import router as skills_router
+from utils.logger import setup_logger
+
+logger = setup_logger("agent_one", debug_mode=settings.debug_mode)
 
 app = FastAPI(title="Document Extractor Agent")
 
@@ -32,5 +35,5 @@ if __name__ == "__main__":
         "main:app",
         host=settings.host,
         port=settings.port,
-        reload=True
+        reload=False
     )

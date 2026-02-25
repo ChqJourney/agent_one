@@ -9,6 +9,9 @@ from langgraph.types import Command
 from graph.state import AgentState
 from graph.agent_graph import agent_graph
 from api.execute import pending_confirmations
+from utils.logger import get_logger
+
+logger = get_logger("api.chat", debug_mode=True, add_file_handler=True)
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
@@ -169,7 +172,7 @@ async def chat_stream(payload: dict):
     message = payload.get("message", "")
     session_id = payload.get("session_id")
     confirmation_result = payload.get("confirmation_result")
-    
+    logger.debug(f"message:{message}, session_id:{session_id}, confirmation_result:{confirmation_result}")
     return StreamingResponse(
         generate_stream(message, session_id, confirmation_result),
         media_type="text/event-stream"

@@ -1,5 +1,7 @@
-from utils.logger import logger
+from utils.logger import get_logger
 from tools.code_executors import actually_execute_python
+
+logger = get_logger("test_error_handling")
 
 
 def test_execute_python_timeout():
